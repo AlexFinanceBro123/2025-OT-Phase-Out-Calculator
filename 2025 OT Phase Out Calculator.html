@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OBBBA Phase-Out Analyzer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #f8fafc; }
+        .transition-all { transition-property: all; transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1); transition-duration: 300ms; }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div class="bg-white rounded-xl shadow-lg w-full max-w-lg overflow-hidden">
+        <div class="bg-indigo-700 p-6 text-white text-center">
+            <h1 class="text-2xl font-bold">Phase-Out Analyzer</h1>
+            <p class="text-indigo-100 text-sm opacity-90">Calculate your "High Earner Debuff" Reduction</p>
+        </div>
+
+        <div class="p-6 space-y-6">
+            
+            <!-- Inputs -->
+            <div class="grid grid-cols-1 gap-4">
+                <div>
+                    <label class="block text-sm font-bold text-gray-700 mb-1">Filing Status</label>
+                    <select id="filingStatus" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <option value="Single">Single (Max Cap: $12,500)</option>
+                        <option value="Married">Married Jointly (Max Cap: $25,000)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-bold text-gray-700 mb-1">Estimated 2025 Income (MAGI)</label>
+                    <input type="number" id="income" placeholder="e.g. 200000" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+            </div>
+
+            <!-- Visualization Bar -->
+            <div class="bg-gray-100 p-4 rounded-lg">
+                <div class="flex justify-between text-xs text-gray-500 mb-1">
+                    <span id="startLabel">$150k</span>
+                    <span id="endLabel">$275k</span>
+                </div>
+                <div class="w-full bg-gray-300 rounded-full h-4 overflow-hidden relative">
+                    <div id="progressBar" class="bg-red-500 h-4 rounded-full transition-all" style="width: 0%"></div>
+                </div>
+                <p class="text-center text-xs font-bold text-red-500 mt-2" id="percentageText">0% Reduction</p>
+            </div>
+
+            <!-- Results -->
+            <div class="space-y-3 pt-2">
+                <div class="flex justify-between items-center border-b border-gray-100 pb-2">
+                    <span class="text-gray-600">Phase-Out Threshold</span>
+                    <span class="font-medium" id="thresholdDisplay">$150,000</span>
+                </div>
+                <div class="flex justify-between items-center border-b border-gray-100 pb-2">
+                    <span class="text-gray-600">Your Excess Income</span>
+                    <span class="font-bold text-gray-800" id="excessDisplay">$0</span>
+                </div>
+                
+                <!-- The "Lost" Section -->
+                <div class="bg-red-50 p-4 rounded-lg border border-red-100">
+                    <div class="flex justify-between items-center">
+                        <span class="text-red-700 font-semibold">Amount You Cannot Claim</span>
+                        <span class="text-xl font-bold text-red-600" id="lostAmount">$0</span>
+                    </div>
+                    <p class="text-xs text-red-400 mt-1">This is lost from your max potential deduction.</p>
+                </div>
+
+                <!-- The "Remaining" Section -->
+                <div class="bg-green-50 p-4 rounded-lg border border-green-100">
+                    <div class="flex justify-between items-center">
+                        <span class="text-green-800 font-bold">Your Adjusted Deduction Ceiling</span>
+                        <span class="text-2xl font-extrabold text-green-700" id="remainingCap">$12,500</span>
+                    </div>
+                    <p class="text-xs text-green-600 mt-1">This is the maximum limit. Your actual deduction is the lesser of this limit OR your actual calculated overtime premium.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-gray-50 px-6 py-3 text-center border-t">
+             <p class="text-[10px] text-gray-400 leading-tight">
+                Disclaimer: Educational tool only. Not tax advice. Estimates based on OBBBA phase-out rules ($100 reduction per $1k over limit). Consult a CPA.
+            </p>
+        </div>
+    </div>
+
+    <script>
+        const filingStatus = document.getElementById('filingStatus');
+        const incomeInput = document.getElementById('income');
+        
+        // Outputs
+        const progressBar = document.getElementById('progressBar');
+        const percentageText = document.getElementById('percentageText');
+        const thresholdDisplay = document.getElementById('thresholdDisplay');
+        const excessDisplay = document.getElementById('excessDisplay');
+        const lostAmountDisplay = document.getElementById('lostAmount');
+        const remainingCapDisplay = document.getElementById('remainingCap');
+        const startLabel = document.getElementById('startLabel');
+        const endLabel = document.getElementById('endLabel');
+
+        const formatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+
+        function calculate() {
+            const status = filingStatus.value;
+            const income = parseFloat(incomeInput.value) || 0;
+
+            // Set Constants based on Status
+            let threshold = 150000;
+            let limit = 275000;
+            let maxCap = 12500;
+
+            if (status === 'Married') {
+                threshold = 300000;
+                limit = 550000;
+                maxCap = 25000;
+            }
+
+            // Update Labels
+            startLabel.textContent = formatter.format(threshold);
+            endLabel.textContent = formatter.format(limit);
+            thresholdDisplay.textContent = formatter.format(threshold);
+
+            // Calculations
+            // 1. Excess Income
+            const excess = Math.max(0, income - threshold);
+            
+            // 2. Phase Out Range
+            const range = limit - threshold; // 125k or 250k
+
+            // 3. Reduction Percentage
+            // Formula: Excess / Range
+            let reductionPct = 0;
+            if (range > 0) {
+                reductionPct = excess / range;
+            }
+            // Clamp between 0 and 1
+            reductionPct = Math.min(1, Math.max(0, reductionPct));
+
+            // 4. Lost Amount
+            const lostAmount = maxCap * reductionPct;
+
+            // 5. Remaining Cap
+            const remaining = maxCap - lostAmount;
+
+            // Update UI
+            excessDisplay.textContent = formatter.format(excess);
+            lostAmountDisplay.textContent = formatter.format(lostAmount);
+            remainingCapDisplay.textContent = formatter.format(remaining);
+
+            // Progress Bar Logic
+            const displayPct = Math.round(reductionPct * 100);
+            progressBar.style.width = `${displayPct}%`;
+            percentageText.textContent = `${displayPct}% Reduction Active`;
+
+            // Visual Colors
+            if (displayPct >= 100) {
+                percentageText.textContent = "100% Reduction (Fully Phased Out)";
+                remainingCapDisplay.classList.add('text-gray-400');
+                remainingCapDisplay.classList.remove('text-green-700');
+            } else {
+                remainingCapDisplay.classList.remove('text-gray-400');
+                remainingCapDisplay.classList.add('text-green-700');
+            }
+        }
+
+        filingStatus.addEventListener('change', calculate);
+        incomeInput.addEventListener('input', calculate);
+        
+        // Init
+        calculate();
+    </script>
+</body>
+</html>
